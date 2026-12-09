@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Eclipse</title>
+
+<style>
+    body   { background: #111; color: #eee; font-family: sans-serif; margin: 12px; }
+    canvas { display: block; }
+    .row   { margin: 8px 0; }
+    button { padding: 4px 10px; margin-right: 4px; }
+</style>
+
+<script id="vertex-shader" type="x-shader/x-vertex">
+attribute vec3 vPosition;
+attribute vec3 vNormal;
+attribute vec2 vTexCoord;
+
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec2 fTexCoord;
+
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+
+void main() {
+    vec4 wp = modelMatrix * vec4(vPosition, 1.0);
+    vWorldPos = wp.xyz;
+    vWorldNormal = normalize((modelMatrix * vec4(vNormal, 0.0)).xyz);
+    fTexCoord = vTexCoord;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+}
+</script>
+
+<script id="fragment-shader" type="x-shader/x-fragment">
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec2 fTexCoord;
+
+uniform vec4  uColor;
+uniform sampler2D uTexture;
+uniform float uUseTexture;
+uniform float uEmissive;
+uniform float uSpecular;
+uniform vec3  uSunPos;
+uniform vec3  uEyePos;
+uniform vec3  uOccCenter;
+uniform float uOccRadius;
+
+void main() {
+    vec3 base = uColor.rgb;
+    if (uUseTexture > 0.5) {
+        base = texture2D(uTexture, fTexCoord).rgb;
+    }
+
+    if (uEmissive > 0.5) {
+        gl_FragColor = vec4(base, 1.0);
+        return;
+    }
+
+    vec3 n = normalize(vWorldNormal);
+    vec3 toSun = uSunPos - vWorldPos;
+    float distSun = length(toSun);
+    vec3 l = toSun / distSun;
+    vec3 e = normalize(uEyePos - vWorldPos);
+    vec3 h = normalize(l + e);
+
+    float lit = 1.0;
+    if (uOccRadius > 0.0) {
+        vec3 oc = uOccCenter - vWorldPos;
+        float t = dot(oc, l);
+        if (t > 0.0 && t < distSun) {
+            float d = length(oc - l * t);
+            lit = smoothstep(uOccRadius * 0.85, uOccRadius * 1.15, d);
+        }
+    }
+
+    float Kd = max(dot(n, l), 0.0);
+    float Ks = (Kd > 0.0) ? pow(max(dot(n, h), 0.0), 32.0) : 0.0;
+
+    vec3 ambient = 0.08 * base;
+    if (lit < 0.5 && uOccRadius > 0.5) {
+        ambient += vec3(0.08, 0.015, 0.01) * (1.0 - lit);
+    }
+
+    vec3 color = ambient + lit * (Kd * base + uSpecular * Ks * vec3(1.0));
+    gl_FragColor = vec4(color, 1.0);
+}
+</script>
+
+<script src="Common/webgl-utils.js"></script>
+<script src="Common/initShaders.js"></script>
+<script src="Common/MV.js"></script>
+<script src="eclipse.js"></script>
+</head>
+
+<body>
+<canvas id="gl-canvas" width="900" height="600">
+Oops ... your browser doesn't support the HTML5 canvas element
+</canvas>
+
+<div class="row">
+    <button id="resetButton">Reset</button>
+    <button id="solarButton">Solar eclipse</button>
+    <button id="lunarButton">Lunar eclipse</button>
+</div>
+
+<div class="row">
+    <button id="stopButton">Stop</button>
+    <label for="speedSlider">Speed(0~60):</label>
+    <input id="speedSlider" type="range" min="0" max="60" step="1" value="15">
+    <span id="speedLabel">15</span>
+</div>
+</body>
+</html>
